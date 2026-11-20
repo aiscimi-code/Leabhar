@@ -981,10 +981,14 @@ export async function reversePaymentAction(input: {
   }
 }
 
-export async function setExtractionEngineAction(engine: 'local' | 'anthropic'): Promise<ActionResult> {
+/** The engines a company can pick (issue #785 adds any OpenAI-compatible endpoint). */
+const EXTRACTION_ENGINES = ['local', 'anthropic', 'openai-compatible'] as const;
+type ExtractionEngine = (typeof EXTRACTION_ENGINES)[number];
+
+export async function setExtractionEngineAction(engine: ExtractionEngine): Promise<ActionResult> {
   try {
     await requireActor('config.manage');
-    if (engine !== 'local' && engine !== 'anthropic') throw new Error('Unknown extraction engine.');
+    if (!EXTRACTION_ENGINES.includes(engine)) throw new Error('Unknown extraction engine.');
     const company = requireCompany();
     getDb().update(companies).set({ extractionEngine: engine, updatedAt: nowIso() })
       .where(eq(companies.id, company.id)).run();
@@ -993,7 +997,9 @@ export async function setExtractionEngineAction(engine: 'local' | 'anthropic'): 
       ok: true,
       message: engine === 'local'
         ? 'Documents will be read on this computer. Nothing is sent anywhere.'
-        : 'Documents will be sent to Anthropic to be read. You still confirm every one.',
+        : engine === 'anthropic'
+          ? 'Documents will be sent to Anthropic to be read. You still confirm every one.'
+          : 'Documents will be sent to the endpoint you configured to be read. You still confirm every one.',
     };
   } catch (error) {
     return fail(error);

@@ -87,7 +87,7 @@ export const companies = sqliteTable('companies', {
    * an AI model, only if the user chooses it and a key is configured. Either
    * way every document is confirmed by a person before it is used.
    */
-  extractionEngine: text('extraction_engine', { enum: ['local', 'anthropic'] })
+  extractionEngine: text('extraction_engine', { enum: ['local', 'anthropic', 'openai-compatible'] })
     .notNull().default('local'),
 
   vatPeriodFrequency: text('vat_period_frequency', {

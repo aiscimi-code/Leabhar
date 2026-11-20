@@ -5,6 +5,7 @@ import {
 import { ActionForm } from '@/components/ActionForm';
 import { DemoLoader } from '@/components/DemoLoader';
 import { ExtractionEngineSetting } from '@/components/ExtractionEngineSetting';
+import { isOpenAiCompatibleConfigured } from '@/domain/extraction/service';
 import { CompanyVatStatus } from '@/components/CompanyVatStatus';
 import { PartnersPanel } from '@/components/PartnersPanel';
 import { BusinessProfilePanels } from '@/components/BusinessProfilePanels';
@@ -440,7 +441,8 @@ export default function CompanySettingsPage() {
       <Panel title="Reading documents"
         description="How uploaded invoices and receipts are read. Whichever you choose, you check and confirm each document before it is used.">
         <ExtractionEngineSetting engine={company.extractionEngine}
-          aiAvailable={Boolean(process.env.ANTHROPIC_API_KEY)} />
+          aiAvailable={Boolean(process.env.ANTHROPIC_API_KEY)}
+          compatibleAvailable={isOpenAiCompatibleConfigured()} />
       </Panel>
 
       <div className="grid grid-cols-2 gap-4 items-start">

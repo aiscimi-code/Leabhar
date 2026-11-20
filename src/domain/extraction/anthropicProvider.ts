@@ -353,15 +353,37 @@ export function mapExtraction(raw: InvoiceExtraction, context: ExtractionContext
   }
 
   const currency = fields.currency.value ?? context.baseCurrency;
-  const amount = (value: string | null, where: string): number | null => {
+  // A long invoice repeats the same unparseable value on many lines (a unit price
+  // of 0.01344 appears on ten of them). One observation per distinct value keeps
+  // the draft readable while still reporting every discarded figure.
+  const discardedAmounts = new Map<string, { places: string[]; reason: 'precision' | 'unreadable' }>();
+  const amount = (value: string | null, where: string, quiet = false): number | null => {
     if (value === null || value.trim() === '') return null;
     try {
       return parseAmount(value, currency);
     } catch (error) {
       if (!(error instanceof MoneyError)) throw error;
+      if (quiet) {
+        // Sub-cent precision and outright unreadable values are different
+        // problems and must not be described the same way.
+        const reason = /decimal places/.test(error.message) ? 'precision' as const : 'unreadable' as const;
+        const entry = discardedAmounts.get(value) ?? { places: [], reason };
+        entry.places.push(where.replace(/ unit price$/, ''));
+        discardedAmounts.set(value, entry);
+        return null;
+      }
       observations.push(`${where}: could not read "${value}" as an amount, so it was discarded.`);
       return null;
     }
+  };
+  const flushDiscardedAmounts = (): void => {
+    for (const [value, { places, reason }] of discardedAmounts) {
+      const label = places.length === 1 ? places[0] : `${places.length} lines (${places[0]}–${places[places.length - 1]})`;
+      observations.push(reason === 'precision'
+        ? `${label}: "${value}" has more decimal places than ${currency} supports, so it was discarded.`
+        : `${label}: could not read "${value}" as an amount, so it was discarded.`);
+    }
+    discardedAmounts.clear();
   };
   const rate = (value: string | null, where: string): number | null => {
     if (value === null || value.trim() === '') return null;
@@ -392,14 +414,16 @@ export function mapExtraction(raw: InvoiceExtraction, context: ExtractionContext
       return {
         description: l.description.trim(),
         quantity,
-        unitPriceMinor: amount(l.unitPrice, `${where} unit price`),
-        netMinor: amount(l.net, `${where} net`),
+        unitPriceMinor: amount(l.unitPrice, `${where} unit price`, true),
+        netMinor: amount(l.net, `${where} net`, true),
         vatRateBasisPoints: rate(l.vatRatePercent, `${where} rate`),
-        vatMinor: amount(l.vat, `${where} VAT`),
-        grossMinor: amount(l.gross, `${where} total`),
+        vatMinor: amount(l.vat, `${where} VAT`, true),
+        grossMinor: amount(l.gross, `${where} total`, true),
         confidence: cap(l.confidence),
       };
     });
+
+  flushDiscardedAmounts();
 
   const vatTotals: ExtractedVatTotalSnapshot[] = raw.vatTotals.map((t, i) => ({
     rateBasisPoints: rate(t.ratePercent, `VAT total ${i + 1} rate`),

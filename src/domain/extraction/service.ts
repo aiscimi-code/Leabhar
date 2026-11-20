@@ -9,6 +9,10 @@ import { nowIso } from '../dates';
 import { readDocument } from '../documents/storage';
 import { LocalExtractionProvider } from './localProvider';
 import { AnthropicExtractionProvider } from './anthropicProvider';
+import {
+  OpenAiCompatibleExtractionProvider,
+  type OpenAiCompatibleConfig,
+} from './openAiCompatibleProvider';
 import type { ExtractionProvider, ExtractionContext, ExtractionResult } from './types';
 import { emptyFields } from './types';
 import { writeDocumentDraft, flagAwaitingConfirmation } from '../documents/review';
@@ -30,11 +34,49 @@ import { writeDocumentDraft, flagAwaitingConfirmation } from '../documents/revie
  * local scripts as the fallback. Whatever reads the document, a person
  * confirms it before it is used.
  */
-export function buildProviders(engine: 'local' | 'anthropic' = 'local'): ExtractionProvider[] {
+export function buildProviders(
+  engine: 'local' | 'anthropic' | 'openai-compatible' = 'local',
+): ExtractionProvider[] {
   const local = new LocalExtractionProvider();
   const anthropic = new AnthropicExtractionProvider();
   if (engine === 'anthropic' && anthropic.isAvailable()) return [anthropic, local];
+  if (engine === 'openai-compatible') {
+    const compatible = new OpenAiCompatibleExtractionProvider(openAiCompatibleConfigFromEnv());
+    if (compatible.isAvailable()) return [compatible, local];
+  }
   return [local];
+}
+
+/**
+ * The configured OpenAI-compatible endpoint (issue #785), read at call time so
+ * a settings change or a restarted process picks it up without a rebuild.
+ *
+ * `EXTRACTION_PROVIDER` is the documented switch. The older per-vendor variable
+ * names are honoured as aliases so an existing setup keeps working unchanged.
+ */
+export function openAiCompatibleConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): OpenAiCompatibleConfig {
+  return {
+    baseUrl: (env.EXTRACTION_BASE_URL ?? env.OPENAI_BASE_URL ?? '').trim(),
+    apiKey: (env.EXTRACTION_API_KEY ?? env.OPENAI_API_KEY ?? '').trim(),
+    model: (env.EXTRACTION_MODEL ?? '').trim(),
+    mode: parseStructuredOutputMode(env.EXTRACTION_STRUCTURED_OUTPUT),
+    timeoutMs: Number(env.EXTRACTION_TIMEOUT_MS ?? 120_000),
+  };
+}
+
+/** Whether a usable OpenAI-compatible endpoint is configured, for the settings screen. */
+export function isOpenAiCompatibleConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  const cfg = openAiCompatibleConfigFromEnv(env);
+  return cfg.baseUrl !== '' && cfg.apiKey !== '' && cfg.model !== '';
+}
+
+/** An unrecognised value falls back to 'auto' rather than failing a bookkeeping run. */
+function parseStructuredOutputMode(value: string | undefined): OpenAiCompatibleConfig['mode'] {
+  return value === 'json_schema' || value === 'json_object' || value === 'prompt'
+    ? value
+    : 'auto';
 }
 
 /** Assemble what an extractor needs to know about this company. */
